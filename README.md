@@ -177,7 +177,7 @@ never redistributed — see `examples/vending_machine/make_examples.py`):
 |---|---|---|---|
 | `v0`   | baseline | unmodified | PASSED |
 | `v0.1` | **good** | operand-mux: `sel?A+B:C+D` → `(sel?A:C)+(sel?B:D)` (behavior-preserving, ~32% area) | PASSED |
-| `v0.2` | **bad**  | one FSM edge changed (`S0: ?S2:S1` → `?S3:S1`) — functionally different | **FAILED** |
+| `v0.2` | **bad**  | `sell_signal` flipped in reset state S0 — observably different | **FAILED** |
 
 `v0.2` is the important one: it's a valid-synthesizing but non-equivalent
 rewrite, so it confirms the SEC step actually rejects bad rewrites rather than
