@@ -1,0 +1,14 @@
+# OSS synthesis (Yosys) — async2sync handles async-load/reset; no dlatch2ff
+# (absent in this Yosys build; only SPI/UART needed it — both excluded).
+read_verilog -sv RTL_PATH
+hierarchy -check -top TOP
+synth -top TOP -flatten
+async2sync
+dfflegalize -cell $_DFF_P_ 01 -cell $_DFF_N_ 01 -cell $_DFF_PN0_ 01 -cell $_DFF_PN1_ 01 -cell $_DFF_PP0_ 01 -cell $_DFF_PP1_ 01
+dfflibmap -liberty LIB
+abc -liberty LIB
+setundef -zero
+splitnets
+opt_clean -purge
+tee -o AREA_RPT stat -liberty LIB
+write_verilog -noattr -noexpr NETLIST_OUT

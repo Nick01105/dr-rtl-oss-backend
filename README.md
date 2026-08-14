@@ -154,3 +154,63 @@ method, agent design, and RTL dataset belong to the Dr_RTL authors — see the
 Dr_RTL paper/repo for the source framework. This repo redistributes only the
 open-source tool-layer code written for the port; run it against your own
 Dr_RTL checkout.
+
+---
+
+## Quickstart (runnable against a Dr_RTL checkout)
+
+This backend is a companion to Dr_RTL — it needs an existing Dr_RTL checkout
+(for `run_design.py` and `rtl_dataset/`). No files are copied by hand.
+
+```bash
+# 1. install the OSS tool layer into your checkout (auto-fetches Nangate45 lib,
+#    generates the good/bad vending_machine rewrites from your own v0):
+./setup.sh /path/to/DR_RTL
+
+# 2. run the vending_machine example across baseline / good / bad:
+./run_vending_machine.sh /path/to/DR_RTL              # tools on host
+./run_vending_machine.sh /path/to/DR_RTL <container>  # tools via docker exec
+```
+
+`setup.sh` can take an explicit lib path as a 2nd arg if you'd rather not fetch:
+`./setup.sh /path/to/DR_RTL /path/to/NangateOpenCellLibrary_typical.lib`.
+
+### The vending_machine test vector
+
+Three versions, generated from the checkout's own `v0` (the authors' RTL is
+never redistributed — see `examples/vending_machine/make_examples.py`):
+
+| Version | Kind | Change | Expected SEC |
+|---|---|---|---|
+| `v0`   | baseline | unmodified | PASSED |
+| `v0.1` | **good** | operand-mux: `sel?A+B:C+D` → `(sel?A:C)+(sel?B:D)` (behavior-preserving, ~32% area) | PASSED |
+| `v0.2` | **bad**  | one FSM edge changed (`S0: ?S2:S1` → `?S3:S1`) — functionally different | **FAILED** |
+
+`v0.2` is the important one: it's a valid-synthesizing but non-equivalent
+rewrite, so it confirms the SEC step actually rejects bad rewrites rather than
+rubber-stamping them. `v0.1` (structure changed, function preserved → PASS)
+and `v0.2` (function changed → FAIL) together validate the equivalence checker.
+
+### Running via docker exec
+
+If yosys/sta live in the OpenLane container (not on the host), pass the
+container name to `run_vending_machine.sh`. The Dr_RTL path must be the same
+tree the container has mounted, so artifacts written inside are visible on the
+host. Adjust `IN_CONTAINER_SYN` in the script if your mount point differs from
+`/openlane/DR_RTL/syn_flow_eda`.
+
+### Comparing against DC / JasperGold
+
+Absolute PPA will not match a commercial flow (different synthesis engine;
+Nangate45 vs. the DC target library). The meaningful comparisons are: (a) **SEC
+pass/fail agreement** — does Yosys-`equiv` agree with JasperGold on which
+rewrites are equivalent (expected: v0.1 PASS, v0.2 FAIL on both) — and (b)
+**relative** PPA direction (does each backend see v0.1's area drop). The
+SEC-agreement result is the primary validation of the open backend.
+
+### Known limitation: timing-name mapping
+
+`timing_word.json` keys are synthesizer-mangled net names (e.g. `_27531_`), not
+RTL register names — `bit_2_word` does not recover names from Yosys-style
+netlists, so the mapping is currently bit-level/anonymous. This degrades the
+path context available to an LLM optimizer and is a tracked improvement target.

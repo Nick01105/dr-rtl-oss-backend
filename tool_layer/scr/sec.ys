@@ -1,0 +1,27 @@
+# OSS SEC (Yosys equiv) — lowers memories + async FFs before equivalence.
+read_verilog -sv GOLD_RTL
+hierarchy -top TOP
+proc
+memory
+async2sync
+flatten
+opt -full
+rename -top gold
+design -stash gold
+read_verilog -sv REV_RTL
+hierarchy -top TOP
+proc
+memory
+async2sync
+flatten
+opt -full
+rename -top gate
+design -stash gate
+design -copy-from gold -as gold gold
+design -copy-from gate -as gate gate
+equiv_make gold gate equiv
+hierarchy -top equiv
+clean -purge
+equiv_simple -seq 10
+equiv_induct -seq 20
+equiv_status -assert

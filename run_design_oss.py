@@ -42,12 +42,12 @@ def stage_rtl(design, version, tpe):
     """Copy rtl_dataset/<d>.<v>.<tpe> into ./rtl/ where the scripts read it."""
     os.makedirs("./rtl", exist_ok=True)
     dst = "./rtl/{}.{}.{}".format(design, version, tpe)
-    if not os.path.exists(dst):
-        src = os.path.join(HERE, "..", "rtl_dataset", "{}.{}.{}".format(design, version, tpe))
-        if os.path.exists(src):
-            shutil.copy(src, dst)
-        else:
-            raise FileNotFoundError("RTL missing: {} (no dataset copy at {})".format(dst, src))
+    src = os.path.join(HERE, "..", "rtl_dataset", "{}.{}.{}".format(design, version, tpe))
+    if os.path.exists(src):
+        shutil.copy(src, dst)          # always refresh from dataset (source of truth)
+    elif not os.path.exists(dst):
+        raise FileNotFoundError(
+            "RTL missing: {} (no dataset copy at {})".format(dst, src))
     return dst
 
 
