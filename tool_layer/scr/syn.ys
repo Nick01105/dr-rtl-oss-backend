@@ -12,3 +12,7 @@ splitnets
 opt_clean -purge
 tee -o AREA_RPT stat -liberty LIB
 write_verilog -noattr -noexpr NETLIST_OUT
+# Load mapped-cell port directions only for the post-synthesis sanity check.
+# This runs after reports/netlist emission, so it cannot change synthesis output.
+read_liberty -lib LIB
+check -assert -mapped
