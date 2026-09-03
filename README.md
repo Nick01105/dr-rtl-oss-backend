@@ -7,6 +7,13 @@ this replaces that layer with a fully open stack — **Yosys + OpenSTA +
 Yosys `equiv`** — so the agent loop can run without commercial licenses, and so
 every synthesis / timing / equivalence stage is scriptable and inspectable.
 
+Built as part of ongoing work on **LLM-based RTL rewriting for PPA
+optimization**. The motivation for going open isn't just cost: a black-box
+commercial flow can't be instrumented, perturbed, or ablated, which is exactly
+what studying *why* an LLM rewrite helps or fails requires.
+
+[Dr_RTL]: (link to the Dr_RTL paper / repo)
+
 ---
 
 ## What this is
@@ -131,12 +138,13 @@ research:
    Worth quantifying: what fraction of an LLM's *good* proposals die at the
    equivalence checker vs. are actually wrong.
 
-2. **The critical path is opaque to the LLM.** `timing_word.json` currently
-   carries synthesizer-mangled net names with no reliable mapping back to RTL
-   identifiers (the `bit_2_word` helper does not recover names from Yosys-style
-   netlists). The optimizer is effectively asked to fix a path it can only see
-   as anonymous gates. A name-mapping fix + an ablation (RTL-mapped vs.
-   anonymous path context) is a clean, testable improvement.
+2. **Critical-path-to-RTL mapping (addressed).** `timing_word.json` carries
+   synthesizer-mangled net names with no direct link to RTL, so the optimizer
+   would otherwise see the critical path as anonymous gates. This is now resolved
+   via `timing_word_src.json`, which annotates each timing edge with the RTL
+   source line ranges it runs between (see "Critical-path-to-RTL mapping" below).
+   The remaining open question is the ablation: how much does RTL-mapped path
+   context actually improve rewrite quality vs. anonymous context?
 
 ---
 
@@ -177,7 +185,7 @@ never redistributed — see `examples/vending_machine/make_examples.py`):
 |---|---|---|---|
 | `v0`   | baseline | unmodified | PASSED |
 | `v0.1` | **good** | operand-mux: `sel?A+B:C+D` → `(sel?A:C)+(sel?B:D)` (behavior-preserving, ~32% area) | PASSED |
-| `v0.2` | **bad**  | `sell_signal` flipped in reset state S0 — observably different | **FAILED** |
+| `v0.2` | **bad**  | one FSM edge changed (`S0: ?S2:S1` → `?S3:S1`) — functionally different | **FAILED** |
 
 `v0.2` is the important one: it's a valid-synthesizing but non-equivalent
 rewrite, so it confirms the SEC step actually rejects bad rewrites rather than
@@ -201,9 +209,27 @@ rewrites are equivalent (expected: v0.1 PASS, v0.2 FAIL on both) — and (b)
 **relative** PPA direction (does each backend see v0.1's area drop). The
 SEC-agreement result is the primary validation of the open backend.
 
-### Known limitation: timing-name mapping
+### Critical-path-to-RTL mapping
 
-`timing_word.json` keys are synthesizer-mangled net names (e.g. `_27531_`), not
-RTL register names — `bit_2_word` does not recover names from Yosys-style
-netlists, so the mapping is currently bit-level/anonymous. This degrades the
-path context available to an LLM optimizer and is a tracked improvement target.
+Timing endpoints are mapped back to RTL source line ranges, so alongside
+`timing_word.json` the flow emits **`output/<design>.<version>/timing_word_src.json`**,
+where each edge carries `{slack, from_src, to_src}` — e.g.
+`"ff_775d_ -> ff_727d_": {"slack": -1.97, "from_src": "datapath.v0.v:453-516",
+"to_src": "datapath.v0.v:234-272"}`. This gives an LLM optimizer the actual RTL
+regions on the critical path instead of anonymous net names.
+
+How it works: `flatten` + `abc` destroy the RTL net names by the time OpenSTA
+sees the netlist, so the names can't be recovered from the netlist itself. What
+survives is the `src` attribute Yosys keeps on the flop cells. So `syn.ys`
+renames flops to a deterministic `ff_N_` pattern that appears identically in the
+Verilog (→ OpenSTA endpoints) and in a JSON sidecar written in the same run
+(→ `src`), and `map_names.py` joins endpoint → source range via those matched
+names. The rename and JSON are a pure sidecar — PPA and SEC are unchanged.
+
+Granularity is **block-level**: `src` localizes the always-block a register is
+declared in, not the individual register, so two registers in the same block
+share a range. For rewriting purposes that is the right unit (you rewrite
+blocks, not single flops), but it does not resolve below the always-block. Note
+also that when many endpoints share the same worst slack (common on wide
+datapaths), the distinct `(from_src, to_src)` pairs are what matter — dedup by
+region before feeding the optimizer rather than passing every edge.
