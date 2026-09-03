@@ -7,6 +7,7 @@
 import os, re, sys, json, shutil, subprocess
 from run_design import get_design_config, bit_2_word
 from parse_timing_oss import parse_timing_tolerant
+from map_names import build_src_map
 
 HERE  = os.path.dirname(os.path.abspath(__file__))
 LIB   = os.path.join(HERE, "lib", "nangate45.lib")
@@ -40,10 +41,11 @@ def run_syn(design, version):
     for d in ("./netlist", "./reports/"+dv, "./log", "./output/"+dv):
         os.makedirs(d, exist_ok=True)
     netlist  = "./netlist/{}.syn.v".format(dv)
+    netjson  = "./netlist/{}.syn.json".format(dv)
     area_rpt = "./reports/{}/area.rpt".format(dv)
     ys = _fill(open("./scr/syn.ys").read(), {
         "RTL_PATH": rtl, "TOP": top, "LIB": LIB,
-        "NETLIST_OUT": netlist, "AREA_RPT": area_rpt})
+        "NETLIST_OUT": netlist, "AREA_RPT": area_rpt, "NETLIST_JSON": netjson})
     tf = "./syn_{}.ys".format(dv); open(tf, "w").write(ys)
     _sh("{} -q {}".format(YOSYS, tf), "./log/syn_{}.log".format(dv)); os.remove(tf)
     return netlist, area_rpt
@@ -112,8 +114,29 @@ def run_design_oss(design, version):
     netlist, area_rpt = run_syn(design, version)
     timing_rpt, power_rpt = run_sta(design, version, netlist)
     parse_timing_tolerant(design, version)
+    _write_timing_src(design, version)
     write_ppa(design, version, area_rpt, timing_rpt, power_rpt)
     run_sec(design, version)
+
+def _write_timing_src(design, version):
+    """Add a src-annotated companion to timing_word.json using the JSON sidecar."""
+    cfg = get_design_config(design); top = cfg["top"]
+    dv = "{}.{}".format(design, version)
+    src_map = build_src_map("./netlist/{}.syn.json".format(dv), top)
+    tw_path = "./output/{}/timing_word.json".format(dv)
+    if not os.path.exists(tw_path):
+        return
+    tw = json.load(open(tw_path))
+    annotated = {}
+    for edge, slack in tw.items():
+        # edge is "start -> end"; annotate each side with its RTL src if known
+        parts = [p.strip() for p in edge.split("->")]
+        frm = src_map.get(parts[0]) if len(parts) == 2 else None
+        to  = src_map.get(parts[1]) if len(parts) == 2 else None
+        annotated[edge] = {"slack": slack, "from_src": frm, "to_src": to}
+    json.dump(annotated, open("./output/{}/timing_word_src.json".format(dv), "w"), indent=4)
+    print("Wrote timing_word_src.json ({} edges, {} src-mapped endpoints)".format(
+        len(annotated), len(src_map)))
 
 if __name__ == "__main__":
     if len(sys.argv) < 3:

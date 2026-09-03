@@ -1,5 +1,9 @@
-# OSS synthesis (Yosys) — async2sync handles async-load/reset; no dlatch2ff
-# (absent in this Yosys build; only SPI/UART needed it — both excluded).
+# OSS synthesis (Yosys) — with deterministic flop naming + JSON sidecar for
+# critical-path-to-RTL (src) mapping. The rename gives every flop a stable
+# name (ff_N_) that appears IDENTICALLY in the Verilog (-> OpenSTA endpoints)
+# and the JSON (-> src attribute), so timing endpoints can be joined to RTL
+# source line ranges. Verilog output is unchanged in structure, so PPA and
+# STA behavior are unaffected; the JSON is a pure sidecar.
 read_verilog -sv RTL_PATH
 hierarchy -check -top TOP
 synth -top TOP -flatten
@@ -9,6 +13,8 @@ dfflibmap -liberty LIB
 abc -liberty LIB
 setundef -zero
 splitnets
-opt_clean -purge
+opt_clean
+rename -enumerate -pattern ff_%d_ t:DFF*
 tee -o AREA_RPT stat -liberty LIB
 write_verilog -noattr -noexpr NETLIST_OUT
+write_json NETLIST_JSON
